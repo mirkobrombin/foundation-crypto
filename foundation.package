@@ -1,6 +1,6 @@
 format foundation.package/v1
 name crypto
-version 0.1.1
+version 0.1.2
 language 1
 fcs strict
 source src

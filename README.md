@@ -20,7 +20,7 @@ into words.
 ## Use
 
 ```
-dependency crypto ^0.1.0 registry foundation
+dependency crypto ^0.1.2 registry foundation
 ```
 
 ```foundation
