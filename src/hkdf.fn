@@ -36,7 +36,8 @@ fn expanded(
     info bytes.Bytes,
     counter u64
 ) Result<own bytes.Bytes, Error> {
-    const opened = bytes.NewBuilder(lengthOf(previous) + lengthOf(info) + 1) else {
+    const capacity = lengthOf(previous) + lengthOf(info) + 1
+    const opened = bytes.NewBuilder(capacity) else {
         return .Err(.Failed)
     }
     var block = opened

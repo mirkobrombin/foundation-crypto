@@ -5,7 +5,9 @@ import std.bytes
 // Holds a key of the NIST P-256 curve: the private scalar, 32 big-endian
 // bytes, and its public point, 65 bytes in uncompressed form.
 struct P256Key {
+    // Holds the private scalar.
     Scalar own bytes.Bytes
+    // Holds the public point: the byte 4, then x, then y.
     Point own bytes.Bytes
 
     // Signs a digest with ECDSA and returns r then s, 32 bytes each. A

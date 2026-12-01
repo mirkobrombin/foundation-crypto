@@ -53,7 +53,12 @@ test "HKDF derives what Go's x/crypto/hkdf derives" {
     while index < cases.Len() {
         const f = texts.Fields(cases.At(index))
         index += 1
-        const made = Hkdf(hexOf(f.At(1)), hexOf(f.At(2)), hexOf(f.At(3)), numberOf(f.At(4)))
+        const made = Hkdf(
+            hexOf(f.At(1)),
+            hexOf(f.At(2)),
+            hexOf(f.At(3)),
+            numberOf(f.At(4))
+        )
         expect(shown(made) == f.At(5))
     }
 }
@@ -77,7 +82,14 @@ test "Argon2id derives what Go's x/crypto/argon2 derives" {
             fail("lanes")
             return
         }
-        const made = Argon2id(hexOf(f.At(1)), hexOf(f.At(2)), passes, memory, lanes, numberOf(f.At(6)))
+        const made = Argon2id(
+            hexOf(f.At(1)),
+            hexOf(f.At(2)),
+            passes,
+            memory,
+            lanes,
+            numberOf(f.At(6))
+        )
         if shown(made) != f.At(7) {
             fail("argon2id " + f.At(3) + " " + f.At(5) + ": " + shown(made))
         }
@@ -175,7 +187,8 @@ test "P-256 keys agree on the secret Go's crypto/ecdh finds" {
         expect(ValidP256Point(hexOf(f.At(3))))
         expect(shown(key.Agree(hexOf(f.At(3)))) == f.At(4))
     }
-    const bent = hexOf("04" + text.Copy(texts.Fields(vectors("ecdh").At(0)).At(2)))
+    const first = texts.Fields(vectors("ecdh").At(0))
+    const bent = hexOf("04" + text.Copy(first.At(2)))
     expect(!ValidP256Point(bent))
     expect(!ValidP256Point(hexOf("00")))
 }
@@ -270,7 +283,8 @@ test "keys are read back with Go's x509 errors" {
             }
         }
     }
-    const zero = P256KeyOf(hexOf("0000000000000000000000000000000000000000000000000000000000000000"))
+    const half = "00000000000000000000000000000000"
+    const zero = P256KeyOf(hexOf(half + half))
     match zero {
         Ok(found): fail("a zero scalar was taken")
         Err(error): expect(Describe(error) == "invalid input")

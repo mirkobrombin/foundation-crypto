@@ -49,8 +49,12 @@ fn lengthOf(data bytes.Bytes) u64 {
 }
 
 // Lays byte strings one after another.
-fn joined(first bytes.Bytes, second bytes.Bytes) Result<own bytes.Bytes, Error> {
-    const builderMade = bytes.NewBuilder(lengthOf(first) + lengthOf(second) + 1) else {
+fn joined(
+    first bytes.Bytes,
+    second bytes.Bytes
+) Result<own bytes.Bytes, Error> {
+    const capacity = lengthOf(first) + lengthOf(second) + 1
+    const builderMade = bytes.NewBuilder(capacity) else {
         return .Err(.Failed)
     }
     var builder = builderMade

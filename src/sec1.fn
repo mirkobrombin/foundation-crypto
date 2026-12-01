@@ -83,9 +83,9 @@ struct sec1Parts {
 fn smallInteger(data bytes.Bytes, found element) Option<u64> {
     const size = found.end - found.start
     if size == 0 || size > 4 || byteOf(data, found.start) >= 128 return .None
-    if size > 1 && byteOf(data, found.start) == 0 && byteOf(data, found.start + 1) < 128 {
-        return .None
-    }
+    const padding = size > 1 && byteOf(data, found.start) == 0 &&
+        byteOf(data, found.start + 1) < 128
+    if padding return .None
     var value u64 = 0
     var index = found.start
     while index < found.end {
@@ -118,28 +118,63 @@ fn sec1Structure(encoded bytes.Bytes) sec1Parts {
     }
     const scalar = elementAt(encoded, version.end, outer.end)
     if !scalar.found || scalar.tag != 4 return none
-    var at = scalar.end
-    var curve = missing()
-    if at < outer.end {
-        const named = elementAt(encoded, at, outer.end)
-        if !named.found return none
-        if named.tag == 160 {
-            curve = elementAt(encoded, named.start, named.end)
-            if !curve.found || curve.tag != 6 || curve.end != named.end {
-                return none
-            }
-            at = named.end
+    const curve = sec1Curve(encoded, scalar.end, outer.end)
+    if !curve.found return none
+    sec1Parts {
+        version = value
+        scalar = scalar
+        curve = curve.curve
+        found = true
+    }
+}
+
+// The optional parts after the scalar: the curve, when it is named,
+// and where reading goes on.
+struct sec1Tail {
+    curve element
+    next u64
+    found bool
+}
+
+// Reads the optional `[0]` element that names the curve.
+fn sec1Named(encoded bytes.Bytes, at u64, end u64) sec1Tail {
+    const none = sec1Tail { curve = missing() next = at found = false }
+    const absent = sec1Tail { curve = missing() next = at found = true }
+    if at >= end return absent
+    const named = elementAt(encoded, at, end)
+    if !named.found return none
+    if named.tag != 160 return absent
+    const curve = elementAt(encoded, named.start, named.end)
+    const whole = curve.found && curve.tag == 6 && curve.end == named.end
+    if !whole return none
+    sec1Tail { curve = curve next = named.end found = true }
+}
+
+// Reads the optional `[1]` element that holds the public key and tells
+// where it ends.
+fn sec1Shown(encoded bytes.Bytes, at u64, end u64) Option<u64> {
+    if at >= end return .Some(at)
+    const shown = elementAt(encoded, at, end)
+    if !shown.found || shown.tag != 161 return .None
+    const bits = elementAt(encoded, shown.start, shown.end)
+    if !bits.found || bits.tag != 3 || bits.end != shown.end return .None
+    .Some(shown.end)
+}
+
+// Reads the optional curve and public key that follow the scalar, which
+// must fill the rest of the sequence exactly.
+fn sec1Curve(encoded bytes.Bytes, from u64, end u64) sec1Tail {
+    const none = sec1Tail { curve = missing() next = from found = false }
+    const named = sec1Named(encoded, from, end)
+    if !named.found return none
+    const shown = sec1Shown(encoded, named.next, end)
+    match shown {
+        None: none
+        Some(after): {
+            if after != end return none
+            named
         }
     }
-    if at < outer.end {
-        const shown = elementAt(encoded, at, outer.end)
-        if !shown.found || shown.tag != 161 return none
-        const bits = elementAt(encoded, shown.start, shown.end)
-        if !bits.found || bits.tag != 3 || bits.end != shown.end return none
-        at = shown.end
-    }
-    if at != outer.end return none
-    sec1Parts { version = value scalar = scalar curve = curve found = true }
 }
 
 // Reads a P-256 key written as an EC private key of RFC 5915, as Go's

@@ -39,7 +39,14 @@ fn sealing(
     const input = joined(head, body) else error {
         return .Err(error)
     }
-    run(operation, input, lengthOf(key), lengthOf(nonce), lengthOf(data), outSize)
+    run(
+        operation,
+        input,
+        lengthOf(key),
+        lengthOf(nonce),
+        lengthOf(data),
+        outSize
+    )
 }
 
 // Encrypts and authenticates with ChaCha20-Poly1305 (RFC 8439): returns
