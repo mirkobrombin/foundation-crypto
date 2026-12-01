@@ -9,6 +9,7 @@ import (
 	"crypto/cipher"
 	"crypto/ecdh"
 	"crypto/ecdsa"
+	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
@@ -109,6 +110,31 @@ func main() {
 		asn, _ := ecdsa.SignASN1(rand.Reader, k, digest[:])
 		pt := append([]byte{4}, append(k.X.FillBytes(make([]byte, 32)), k.Y.FillBytes(make([]byte, 32))...)...)
 		p("ecdsa %s %s %s %s %s %s", h(k.D.FillBytes(make([]byte, 32))), h(pt), h(digest[:]), h(sig), h(der), h(asn))
+	}
+	for _, c := range []struct{ plain, extra []byte }{
+		{seq(0, 0), nil}, {seq(1, 1), nil}, {seq(64, 2), seq(10, 3)}, {seq(1000, 4), nil},
+	} {
+		key, nonce := seq(32, 31), seq(12, 32)
+		b, _ := aes.NewCipher(key)
+		g, _ := cipher.NewGCM(b)
+		p("gcm %s %s %s %s %s", h(key), h(nonce), h(c.plain), h(c.extra), h(g.Seal(nil, nonce, c.plain, c.extra)))
+	}
+	for i := 0; i < 4; i++ {
+		seed, msg := seq(32, byte(i*5+1)), seq(10*i, 2)
+		k := ed25519.NewKeyFromSeed(seed)
+		p("ed25519 %s %s %s %s", h(seed), h(k.Public().(ed25519.PublicKey)), h(msg), h(ed25519.Sign(k, msg)))
+	}
+	for i := 0; i < 4; i++ {
+		k, _ := ecdh.X25519().NewPrivateKey(seq(32, byte(40+i)))
+		peer, _ := ecdh.X25519().NewPrivateKey(seq(32, byte(50+i)))
+		z, _ := k.ECDH(peer.PublicKey())
+		p("x25519 %s %s %s %s", h(k.Bytes()), h(k.PublicKey().Bytes()), h(peer.PublicKey().Bytes()), h(z))
+	}
+	{
+		k, _ := ecdh.X25519().NewPrivateKey(seq(32, 40))
+		low, _ := ecdh.X25519().NewPublicKey(make([]byte, 32))
+		_, err := k.ECDH(low)
+		p("x25519low %s", strings.ReplaceAll(err.Error(), " ", "_"))
 	}
 	small := new(big.Int).SetInt64(5)
 	k := new(ecdsa.PrivateKey)

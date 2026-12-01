@@ -42,7 +42,15 @@ enum {
     CRYPTO_P256_SIGN = 10,
     CRYPTO_P256_VERIFY = 11,
     CRYPTO_P256_AGREE = 12,
-    CRYPTO_P256_CHECK = 13
+    CRYPTO_P256_CHECK = 13,
+    CRYPTO_SEAL_GCM = 14,
+    CRYPTO_OPEN_GCM = 15,
+    CRYPTO_ED25519_PUBLIC = 16,
+    CRYPTO_ED25519_SIGN = 17,
+    CRYPTO_ED25519_VERIFY = 18,
+    CRYPTO_X25519_GENERATE = 19,
+    CRYPTO_X25519_PUBLIC = 20,
+    CRYPTO_X25519_AGREE = 21
 };
 
 #define CRYPTO_KEY 32
@@ -122,9 +130,10 @@ static void crypto_hchacha(const uint8_t *key, const uint8_t *nonce, uint8_t *ou
 
 /* ChaCha20-Poly1305 of RFC 8439. Sealing writes the ciphertext followed
  * by the tag; opening takes them the same way. */
-static int crypto_aead(int sealing, const uint8_t *key, const uint8_t *nonce,
-                       const uint8_t *data, uint64_t size, const uint8_t *extra,
-                       uint64_t extraSize, uint8_t *out, uint64_t outSize) {
+static int crypto_aead(const EVP_CIPHER *cipher, int sealing, const uint8_t *key,
+                       const uint8_t *nonce, const uint8_t *data, uint64_t size,
+                       const uint8_t *extra, uint64_t extraSize, uint8_t *out,
+                       uint64_t outSize) {
     EVP_CIPHER_CTX *context;
     uint64_t plain = sealing ? size : size - CRYPTO_TAG;
     int written = 0;
@@ -134,7 +143,7 @@ static int crypto_aead(int sealing, const uint8_t *key, const uint8_t *nonce,
     if (plain > INT32_MAX || extraSize > INT32_MAX) return CRYPTO_INVALID;
     context = EVP_CIPHER_CTX_new();
     if (context == NULL) return CRYPTO_FAILED;
-    if (EVP_CipherInit_ex(context, EVP_chacha20_poly1305(), NULL, key, nonce, sealing) != 1) {
+    if (EVP_CipherInit_ex(context, cipher, NULL, key, nonce, sealing) != 1) {
         goto done;
     }
     if (!sealing &&
@@ -175,8 +184,8 @@ static int crypto_aead_x(int sealing, const uint8_t *key, const uint8_t *nonce,
     crypto_hchacha(key, nonce, derived);
     memset(short_nonce, 0, 4);
     memcpy(short_nonce + 4, nonce + 16, 8);
-    result = crypto_aead(sealing, derived, short_nonce, data, size, extra, extraSize, out,
-                         outSize);
+    result = crypto_aead(EVP_chacha20_poly1305(), sealing, derived, short_nonce, data, size,
+                         extra, extraSize, out, outSize);
     OPENSSL_cleanse(derived, sizeof(derived));
     return result;
 }
@@ -442,6 +451,91 @@ done:
     return result;
 }
 
+/* Writes the public key of a raw Ed25519 seed or X25519 private key. */
+static int crypto_raw_public(int type, const uint8_t *secret, uint8_t *out) {
+    size_t length = CRYPTO_SCALAR;
+    EVP_PKEY *key = EVP_PKEY_new_raw_private_key(type, NULL, secret, CRYPTO_SCALAR);
+    int result = CRYPTO_FAILED;
+    if (key == NULL) return CRYPTO_FAILED;
+    if (EVP_PKEY_get_raw_public_key(key, out, &length) == 1 && length == CRYPTO_SCALAR) {
+        result = CRYPTO_OK;
+    }
+    EVP_PKEY_free(key);
+    return result;
+}
+
+/* Signs a message with the Ed25519 key of a seed (RFC 8032, pure). */
+static int crypto_ed25519_sign(const uint8_t *seed, const uint8_t *message, uint64_t size,
+                               uint8_t *out) {
+    size_t length = 64;
+    EVP_MD_CTX *context = EVP_MD_CTX_new();
+    EVP_PKEY *key = EVP_PKEY_new_raw_private_key(EVP_PKEY_ED25519, NULL, seed, CRYPTO_SCALAR);
+    int result = CRYPTO_FAILED;
+    if (context == NULL || key == NULL) goto done;
+    if (EVP_DigestSignInit(context, NULL, NULL, NULL, key) != 1) goto done;
+    if (EVP_DigestSign(context, out, &length, message, (size_t)size) != 1 || length != 64) {
+        goto done;
+    }
+    result = CRYPTO_OK;
+done:
+    EVP_MD_CTX_free(context);
+    EVP_PKEY_free(key);
+    return result;
+}
+
+/* Checks an Ed25519 signature over a message. */
+static int crypto_ed25519_verify(const uint8_t *public_key, const uint8_t *signature,
+                                 const uint8_t *message, uint64_t size) {
+    EVP_MD_CTX *context = EVP_MD_CTX_new();
+    EVP_PKEY *key =
+        EVP_PKEY_new_raw_public_key(EVP_PKEY_ED25519, NULL, public_key, CRYPTO_SCALAR);
+    int result = CRYPTO_REFUSED;
+    if (context == NULL) {
+        result = CRYPTO_FAILED;
+        goto done;
+    }
+    if (key == NULL) goto done;
+    if (EVP_DigestVerifyInit(context, NULL, NULL, NULL, key) != 1) goto done;
+    if (EVP_DigestVerify(context, signature, 64, message, (size_t)size) == 1) {
+        result = CRYPTO_OK;
+    }
+done:
+    EVP_MD_CTX_free(context);
+    EVP_PKEY_free(key);
+    return result;
+}
+
+/* X25519 (RFC 7748). A peer key that gives the all-zero secret, a point of
+ * low order, is refused. */
+static int crypto_x25519_agree(const uint8_t *secret, const uint8_t *peer_key, uint8_t *out) {
+    static const uint8_t zero[CRYPTO_SCALAR];
+    size_t length = CRYPTO_SCALAR;
+    EVP_PKEY *own_key =
+        EVP_PKEY_new_raw_private_key(EVP_PKEY_X25519, NULL, secret, CRYPTO_SCALAR);
+    EVP_PKEY *peer =
+        EVP_PKEY_new_raw_public_key(EVP_PKEY_X25519, NULL, peer_key, CRYPTO_SCALAR);
+    EVP_PKEY_CTX *context = NULL;
+    int result = CRYPTO_FAILED;
+    if (own_key == NULL || peer == NULL) goto done;
+    context = EVP_PKEY_CTX_new_from_pkey(NULL, own_key, NULL);
+    if (context == NULL || EVP_PKEY_derive_init(context) != 1) goto done;
+    if (EVP_PKEY_derive_set_peer(context, peer) != 1) goto done;
+    if (EVP_PKEY_derive(context, out, &length) != 1 || length != CRYPTO_SCALAR) {
+        result = CRYPTO_INVALID;
+        goto done;
+    }
+    result = CRYPTO_OK;
+done:
+    if (result == CRYPTO_OK && CRYPTO_memcmp(out, zero, CRYPTO_SCALAR) == 0) {
+        result = CRYPTO_INVALID;
+    }
+    if (result != CRYPTO_OK) OPENSSL_cleanse(out, CRYPTO_SCALAR);
+    EVP_PKEY_CTX_free(context);
+    EVP_PKEY_free(peer);
+    EVP_PKEY_free(own_key);
+    return result;
+}
+
 int32_t crypto_run(uint32_t operation, const uint8_t *input, uint64_t size, uint64_t first,
                    uint64_t second, uint64_t third, uint8_t *out, uint64_t outSize) {
     switch (operation) {
@@ -460,7 +554,8 @@ int32_t crypto_run(uint32_t operation, const uint8_t *input, uint64_t size, uint
                                  input + first + second + third,
                                  size - first - second - third, out, outSize);
         }
-        return crypto_aead(sealing, input, input + first, input + first + second, third,
+        return crypto_aead(EVP_chacha20_poly1305(), sealing, input, input + first,
+                           input + first + second, third,
                            input + first + second + third, size - first - second - third, out,
                            outSize);
     }
@@ -498,6 +593,35 @@ int32_t crypto_run(uint32_t operation, const uint8_t *input, uint64_t size, uint
     case CRYPTO_P256_CHECK:
         if (size != CRYPTO_POINT) return CRYPTO_INVALID;
         return crypto_check_point(input);
+    case CRYPTO_SEAL_GCM:
+    case CRYPTO_OPEN_GCM:
+        if (first != CRYPTO_KEY || second != CRYPTO_NONCE || first + second + third > size) {
+            return CRYPTO_INVALID;
+        }
+        return crypto_aead(EVP_aes_256_gcm(), operation == CRYPTO_SEAL_GCM, input,
+                           input + first, input + first + second, third,
+                           input + first + second + third, size - first - second - third,
+                           out, outSize);
+    case CRYPTO_ED25519_PUBLIC:
+        if (size != CRYPTO_SCALAR || outSize != CRYPTO_SCALAR) return CRYPTO_INVALID;
+        return crypto_raw_public(EVP_PKEY_ED25519, input, out);
+    case CRYPTO_ED25519_SIGN:
+        if (size < CRYPTO_SCALAR || outSize != 64) return CRYPTO_INVALID;
+        return crypto_ed25519_sign(input, input + CRYPTO_SCALAR, size - CRYPTO_SCALAR, out);
+    case CRYPTO_ED25519_VERIFY:
+        if (size < CRYPTO_SCALAR + 64) return CRYPTO_INVALID;
+        return crypto_ed25519_verify(input, input + CRYPTO_SCALAR, input + CRYPTO_SCALAR + 64,
+                                     size - CRYPTO_SCALAR - 64);
+    case CRYPTO_X25519_GENERATE:
+        if (outSize != 2 * CRYPTO_SCALAR) return CRYPTO_INVALID;
+        if (RAND_priv_bytes(out, CRYPTO_SCALAR) != 1) return CRYPTO_FAILED;
+        return crypto_raw_public(EVP_PKEY_X25519, out, out + CRYPTO_SCALAR);
+    case CRYPTO_X25519_PUBLIC:
+        if (size != CRYPTO_SCALAR || outSize != CRYPTO_SCALAR) return CRYPTO_INVALID;
+        return crypto_raw_public(EVP_PKEY_X25519, input, out);
+    case CRYPTO_X25519_AGREE:
+        if (size != 2 * CRYPTO_SCALAR || outSize != CRYPTO_SCALAR) return CRYPTO_INVALID;
+        return crypto_x25519_agree(input, input + CRYPTO_SCALAR, out);
     default:
         return CRYPTO_INVALID;
     }

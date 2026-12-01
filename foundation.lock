@@ -1,6 +1,6 @@
 format foundation.lock/v1
 root crypto 0.1.0
 target linux
-foreign c crypto-native 0.1.0 path native abi c/v1 sha256:0a39bf4c6d48c714dee0e488869dc3814109cc5f986cb40d62917c2a54f5a011
+foreign c crypto-native 0.1.0 path native abi c/v1 sha256:2ba973c825fe644e38db70ab52d431064f5b6203e9defe2e7b157e9d581b538e
 package texts 0.1.8 sha256:6999aabe097519d24cf86eb1a0a2dbbea285043c8decd09d258afaed91a6e938 registry foundation
 edge crypto texts

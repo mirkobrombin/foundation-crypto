@@ -290,3 +290,92 @@ test "keys are read back with Go's x509 errors" {
         Err(error): expect(Describe(error) == "invalid input")
     }
 }
+
+test "AES-256-GCM seals and opens as Go does, and refuses changes" {
+    const cases = vectors("gcm")
+    expect(cases.Len() == 4)
+    var index = 0
+    while index < cases.Len() {
+        const f = texts.Fields(cases.At(index))
+        index += 1
+        const key = hexOf(f.At(1))
+        const nonce = hexOf(f.At(2))
+        const plain = f.At(3)
+        const extra = hexOf(f.At(4))
+        expect(shown(SealGCM(key, nonce, hexOf(plain), extra)) == f.At(5))
+        const back = shown(OpenGCM(key, nonce, hexOf(f.At(5)), extra))
+        expect(back == plain || (plain == "-" && back == ""))
+    }
+    const f = texts.Fields(cases.At(2))
+    const key = hexOf(f.At(1))
+    const bent = OpenGCM(key, hexOf(f.At(2)), hexOf(f.At(5)), hexOf(""))
+    expect(shown(bent) == "message authentication failed")
+}
+
+test "Ed25519 keys and signatures match Go's crypto/ed25519" {
+    const cases = vectors("ed25519")
+    expect(cases.Len() == 4)
+    var index = 0
+    while index < cases.Len() {
+        const f = texts.Fields(cases.At(index))
+        index += 1
+        const key = Ed25519KeyOf(hexOf(f.At(1))) else {
+            fail("the seed was refused")
+            return
+        }
+        expect(texts.Hex(key.Public) == f.At(2))
+        expect(shown(key.Sign(hexOf(f.At(3)))) == f.At(4))
+        expect(VerifyEd25519(key.Public, hexOf(f.At(3)), hexOf(f.At(4))))
+        var changed = text.Copy(f.At(3)) + "ff"
+        if f.At(3) == "-" {
+            changed = "ff"
+        }
+        expect(!VerifyEd25519(key.Public, hexOf(changed), hexOf(f.At(4))))
+        expect(!VerifyEd25519(hexOf("00"), hexOf(f.At(3)), hexOf(f.At(4))))
+    }
+    const fresh = NewEd25519Key() else {
+        fail("no key was made")
+        return
+    }
+    const signed = fresh.Sign(bytes.FromText("hello")) else {
+        fail("no signature was made")
+        return
+    }
+    expect(VerifyEd25519(fresh.Public, bytes.FromText("hello"), signed))
+}
+
+test "X25519 keys agree on the secret Go's crypto/ecdh finds" {
+    const cases = vectors("x25519")
+    expect(cases.Len() == 4)
+    var index = 0
+    while index < cases.Len() {
+        const f = texts.Fields(cases.At(index))
+        index += 1
+        const key = X25519KeyOf(hexOf(f.At(1))) else {
+            fail("the scalar was refused")
+            return
+        }
+        expect(texts.Hex(key.Public) == f.At(2))
+        expect(shown(key.Agree(hexOf(f.At(3)))) == f.At(4))
+    }
+    const first = texts.Fields(cases.At(0))
+    const key = X25519KeyOf(hexOf(first.At(1))) else {
+        fail("the scalar was refused")
+        return
+    }
+    var zero = ""
+    while text.ByteLen(zero) < 64 {
+        zero += "0"
+    }
+    expect(shown(key.Agree(hexOf(zero))) == "invalid input")
+    expect(shown(key.Agree(hexOf("00"))) == "invalid input")
+    const one = NewX25519Key() else {
+        fail("no key was made")
+        return
+    }
+    const other = NewX25519Key() else {
+        fail("no key was made")
+        return
+    }
+    expect(shown(one.Agree(other.Public)) == shown(other.Agree(one.Public)))
+}

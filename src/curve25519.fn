@@ -1,0 +1,108 @@
+package crypto
+
+import std.bytes
+
+// Holds an Ed25519 key (RFC 8032): the 32-byte seed it is made from and
+// its 32-byte public key.
+struct Ed25519Key {
+    // Holds the seed, the private part.
+    Seed own bytes.Bytes
+    // Holds the public key.
+    Public own bytes.Bytes
+
+    // Signs a message and returns the 64-byte signature.
+    fn Sign(self, message bytes.Bytes) Result<own bytes.Bytes, Error> {
+        const input = joined(self.Seed, message) else error {
+            return .Err(error)
+        }
+        run(17, input, 0, 0, 0, 64)
+    }
+}
+
+// Rebuilds an Ed25519 key from its 32-byte seed.
+fn Ed25519KeyOf(seed bytes.Bytes) Result<own Ed25519Key, Error> {
+    if lengthOf(seed) != 32 return .Err(.Invalid)
+    const public = run(16, seed, 0, 0, 0, 32) else error {
+        return .Err(error)
+    }
+    const kept = seed.Copy() else {
+        return .Err(.Failed)
+    }
+    .Ok(own Ed25519Key { Seed = kept Public = public })
+}
+
+// Makes a new Ed25519 key from the random source of the system.
+fn NewEd25519Key() Result<own Ed25519Key, Error> {
+    const seed = Random(32) else error {
+        return .Err(error)
+    }
+    Ed25519KeyOf(seed)
+}
+
+// Reports whether a 64-byte signature over a message was made by the key
+// whose 32-byte public key is given. A key or signature of another size
+// never matches.
+fn VerifyEd25519(
+    public bytes.Bytes,
+    message bytes.Bytes,
+    signature bytes.Bytes
+) bool {
+    if lengthOf(public) != 32 || lengthOf(signature) != 64 return false
+    const head = joined(public, signature) else {
+        return false
+    }
+    const input = joined(head, message) else {
+        return false
+    }
+    const checked = run(18, input, 0, 0, 0, 0)
+    match checked {
+        Ok(answer): true
+        Err(error): false
+    }
+}
+
+// Holds an X25519 key (RFC 7748): the 32-byte private scalar and its
+// 32-byte public key.
+struct X25519Key {
+    // Holds the private scalar.
+    Private own bytes.Bytes
+    // Holds the public key.
+    Public own bytes.Bytes
+
+    // Agrees on a 32-byte secret with the holder of another public key.
+    // A key of another size, or one of low order that gives the all-zero
+    // secret, is `.Invalid`.
+    fn Agree(self, public bytes.Bytes) Result<own bytes.Bytes, Error> {
+        if lengthOf(public) != 32 return .Err(.Invalid)
+        const input = joined(self.Private, public) else error {
+            return .Err(error)
+        }
+        run(21, input, 0, 0, 0, 32)
+    }
+}
+
+// Makes a new X25519 key from the random source of the system.
+fn NewX25519Key() Result<own X25519Key, Error> {
+    const made = run(19, bytes.FromText(""), 0, 0, 0, 64) else error {
+        return .Err(error)
+    }
+    const secret = made.Slice(0, 32) else {
+        return .Err(.Failed)
+    }
+    const public = made.Slice(32, 64) else {
+        return .Err(.Failed)
+    }
+    .Ok(own X25519Key { Private = secret Public = public })
+}
+
+// Rebuilds an X25519 key from its 32-byte private scalar.
+fn X25519KeyOf(secret bytes.Bytes) Result<own X25519Key, Error> {
+    if lengthOf(secret) != 32 return .Err(.Invalid)
+    const public = run(20, secret, 0, 0, 0, 32) else error {
+        return .Err(error)
+    }
+    const kept = secret.Copy() else {
+        return .Err(.Failed)
+    }
+    .Ok(own X25519Key { Private = kept Public = public })
+}
