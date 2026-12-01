@@ -1,0 +1,11 @@
+format foundation.package/v1
+name crypto
+version 0.1.0
+language 1
+fcs strict
+source src
+test_source tests
+native_source native/crypto.c target linux
+native_link crypto target linux
+foreign c crypto-native 0.1.0 path native abi c/v1
+dependency texts ^0.1.8 registry foundation

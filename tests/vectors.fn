@@ -1,0 +1,278 @@
+package crypto
+
+import std.bytes
+import std.env
+import std.fs
+import std.parse
+import std.text
+import texts
+
+fn hexOf(value String) own bytes.Bytes {
+    if value == "-" return bytes.FromText("")
+    const read = texts.FromHex(value) else {
+        return bytes.FromText("")
+    }
+    read
+}
+
+fn numberOf(value String) u64 {
+    const read = parse.U64(value) else {
+        return 0
+    }
+    read
+}
+
+fn vectors(kind String) texts.List {
+    var out = texts.NewList()
+    const content = fs.ReadTextSync("testdata/vectors.txt", 1048576) else {
+        return out
+    }
+    const lines = texts.Lines(content)
+    var index = 0
+    while index < lines.Len() {
+        const line = lines.At(index)
+        index += 1
+        if text.StartsWith(line, kind + " ") {
+            out.Append(text.Copy(line))
+        }
+    }
+    out
+}
+
+fn shown(result Result<own bytes.Bytes, Error>) String {
+    match result {
+        Ok(data): texts.Hex(data)
+        Err(error): Describe(error)
+    }
+}
+
+test "HKDF derives what Go's x/crypto/hkdf derives" {
+    const cases = vectors("hkdf")
+    expect(cases.Len() == 5)
+    var index = 0
+    while index < cases.Len() {
+        const f = texts.Fields(cases.At(index))
+        index += 1
+        const made = Hkdf(hexOf(f.At(1)), hexOf(f.At(2)), hexOf(f.At(3)), numberOf(f.At(4)))
+        expect(shown(made) == f.At(5))
+    }
+}
+
+test "Argon2id derives what Go's x/crypto/argon2 derives" {
+    const cases = vectors("argon2id")
+    expect(cases.Len() == 4)
+    var index = 0
+    while index < cases.Len() {
+        const f = texts.Fields(cases.At(index))
+        index += 1
+        const passes = u32.From(numberOf(f.At(3))) else {
+            fail("passes")
+            return
+        }
+        const memory = u32.From(numberOf(f.At(4))) else {
+            fail("memory")
+            return
+        }
+        const lanes = u32.From(numberOf(f.At(5))) else {
+            fail("lanes")
+            return
+        }
+        const made = Argon2id(hexOf(f.At(1)), hexOf(f.At(2)), passes, memory, lanes, numberOf(f.At(6)))
+        if shown(made) != f.At(7) {
+            fail("argon2id " + f.At(3) + " " + f.At(5) + ": " + shown(made))
+        }
+    }
+}
+
+fn sealedText(
+    kind String,
+    key bytes.Bytes,
+    nonce bytes.Bytes,
+    plain bytes.Bytes,
+    extra bytes.Bytes
+) String {
+    if kind == "sealx" return shown(SealX(key, nonce, plain, extra))
+    shown(Seal(key, nonce, plain, extra))
+}
+
+fn openedText(
+    kind String,
+    key bytes.Bytes,
+    nonce bytes.Bytes,
+    sealed bytes.Bytes,
+    extra bytes.Bytes
+) String {
+    if kind == "sealx" return shown(OpenX(key, nonce, sealed, extra))
+    shown(Open(key, nonce, sealed, extra))
+}
+
+test "ChaCha20-Poly1305 seals and opens as Go does, and refuses changes" {
+    var kinds = texts.NewList()
+    kinds.Append("seal")
+    kinds.Append("sealx")
+    var which = 0
+    while which < kinds.Len() {
+        const kind = kinds.At(which)
+        which += 1
+        const cases = vectors(kind)
+        expect(cases.Len() == 5)
+        var index = 0
+        while index < cases.Len() {
+            const f = texts.Fields(cases.At(index))
+            index += 1
+            const key = hexOf(f.At(1))
+            const nonce = hexOf(f.At(2))
+            const plain = f.At(3)
+            const extra = hexOf(f.At(4))
+            const made = sealedText(kind, key, nonce, hexOf(plain), extra)
+            const back = openedText(kind, key, nonce, hexOf(f.At(5)), extra)
+            const other = openedText(
+                kind,
+                key,
+                nonce,
+                hexOf(f.At(5)),
+                bytes.FromText("x")
+            )
+            expect(made == f.At(5))
+            expect(back == plain || (plain == "-" && back == ""))
+            expect(other == "message authentication failed")
+        }
+    }
+}
+
+test "AES-CBC encrypts and decrypts as Go's crypto/cipher does" {
+    const cases = vectors("cbc")
+    expect(cases.Len() == 6)
+    var index = 0
+    while index < cases.Len() {
+        const f = texts.Fields(cases.At(index))
+        index += 1
+        const key = hexOf(f.At(1))
+        const iv = hexOf(f.At(2))
+        const plain = f.At(3)
+        const sealed = f.At(4)
+        const made = shown(EncryptCBC(key, iv, hexOf(plain)))
+        const back = shown(DecryptCBC(key, iv, hexOf(sealed)))
+        expect(made == sealed || (sealed == "-" && made == ""))
+        expect(back == plain || (plain == "-" && back == ""))
+    }
+    const broken = EncryptCBC(hexOf("00"), hexOf("00"), hexOf("00"))
+    expect(shown(broken) == "invalid input")
+}
+
+test "P-256 keys agree on the secret Go's crypto/ecdh finds" {
+    const cases = vectors("ecdh")
+    expect(cases.Len() == 4)
+    var index = 0
+    while index < cases.Len() {
+        const f = texts.Fields(cases.At(index))
+        index += 1
+        const key = P256KeyOf(hexOf(f.At(1))) else {
+            fail("the scalar was refused")
+            return
+        }
+        expect(texts.Hex(key.Point) == f.At(2))
+        expect(ValidP256Point(hexOf(f.At(3))))
+        expect(shown(key.Agree(hexOf(f.At(3)))) == f.At(4))
+    }
+    const bent = hexOf("04" + text.Copy(texts.Fields(vectors("ecdh").At(0)).At(2)))
+    expect(!ValidP256Point(bent))
+    expect(!ValidP256Point(hexOf("00")))
+}
+
+test "P-256 signatures and keys match Go's crypto/ecdsa and crypto/x509" {
+    const cases = vectors("ecdsa")
+    expect(cases.Len() == 4)
+    var report = ""
+    var index = 0
+    while index < cases.Len() {
+        const f = texts.Fields(cases.At(index))
+        index += 1
+        const point = hexOf(f.At(2))
+        const digest = hexOf(f.At(3))
+        expect(VerifyP256(point, digest, hexOf(f.At(4))))
+        const parts = SignatureParts(hexOf(f.At(6))) else {
+            fail("the ASN.1 signature was refused")
+            return
+        }
+        expect(VerifyP256(point, digest, parts))
+        const key = ParseP256Key(hexOf(f.At(5))) else reason {
+            fail(reason)
+            return
+        }
+        expect(texts.Hex(key.Scalar) == f.At(1))
+        expect(texts.Hex(key.Point) == f.At(2))
+        expect(shown(MarshalP256Key(key)) == f.At(5))
+        const signed = key.Sign(digest) else {
+            fail("cannot sign")
+            return
+        }
+        expect(VerifyP256(point, digest, signed))
+        expect(!VerifyP256(point, hexOf(f.At(1)), signed))
+        const encoded = SignatureDER(signed) else {
+            fail("cannot encode")
+            return
+        }
+        report += "verify " + f.At(2) + " " + f.At(3) + " " +
+            texts.Hex(signed) + "\n"
+        report += "asn " + f.At(2) + " " + f.At(3) + " " + texts.Hex(encoded) +
+            "\n"
+    }
+    const fresh = NewP256Key() else {
+        fail("cannot make a key")
+        return
+    }
+    const written = MarshalP256Key(fresh) else {
+        fail("cannot write the key")
+        return
+    }
+    report += "der " + texts.Hex(fresh.Point) + " - " + texts.Hex(written) +
+        "\n"
+    const target = env.Get("CRYPTO_REPORT") else {
+        return
+    }
+    match target {
+        None: {}
+        Some(path): {
+            const saved = fs.WriteTextAtomic(path, report, 1048576)
+            match saved {
+                Ok: {}
+                Err(error): fail("the report cannot be written")
+            }
+        }
+    }
+}
+
+test "keys are read back with Go's x509 errors" {
+    const known = vectors("sec1").At(0)
+    const f = texts.Fields(known)
+    const key = P256KeyOf(hexOf(f.At(1))) else {
+        fail("the scalar was refused")
+        return
+    }
+    expect(shown(MarshalP256Key(key)) == f.At(2))
+    const cases = vectors("parse")
+    expect(cases.Len() == 5)
+    var index = 0
+    while index < cases.Len() {
+        const fields = texts.Fields(cases.At(index))
+        index += 1
+        const wanted = texts.Replace(fields.At(2), "_", " ")
+        const read = ParseP256Key(hexOf(fields.At(1)))
+        match read {
+            Ok(found): expect(wanted == "ok")
+            Err(reason): {
+                const same = reason == wanted ||
+                    text.StartsWith(wanted, reason + ": asn1:")
+                if !same {
+                    fail(fields.At(1) + " gave " + reason)
+                }
+            }
+        }
+    }
+    const zero = P256KeyOf(hexOf("0000000000000000000000000000000000000000000000000000000000000000"))
+    match zero {
+        Ok(found): fail("a zero scalar was taken")
+        Err(error): expect(Describe(error) == "invalid input")
+    }
+}

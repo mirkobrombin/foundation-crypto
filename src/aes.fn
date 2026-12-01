@@ -1,0 +1,38 @@
+package crypto
+
+import std.bytes
+
+fn cbc(
+    operation u32,
+    key bytes.Bytes,
+    iv bytes.Bytes,
+    data bytes.Bytes
+) Result<own bytes.Bytes, Error> {
+    if lengthOf(iv) != 16 return .Err(.Invalid)
+    const head = joined(key, iv) else error {
+        return .Err(error)
+    }
+    const input = joined(head, data) else error {
+        return .Err(error)
+    }
+    run(operation, input, lengthOf(key), 0, 0, lengthOf(data))
+}
+
+// Encrypts whole 16-byte blocks with AES in CBC mode, without padding.
+// The key has 16, 24 or 32 bytes; the IV 16.
+fn EncryptCBC(
+    key bytes.Bytes,
+    iv bytes.Bytes,
+    plain bytes.Bytes
+) Result<own bytes.Bytes, Error> {
+    cbc(6, key, iv, plain)
+}
+
+// Decrypts what `EncryptCBC` made.
+fn DecryptCBC(
+    key bytes.Bytes,
+    iv bytes.Bytes,
+    data bytes.Bytes
+) Result<own bytes.Bytes, Error> {
+    cbc(7, key, iv, data)
+}

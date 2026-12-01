@@ -1,0 +1,23 @@
+package crypto
+
+import std.bytes
+
+// Derives `size` bytes from a secret with Argon2id (RFC 9106): `passes`
+// over `memory` KiB in `lanes` lanes. The salt needs at least 8 bytes.
+fn Argon2id(
+    secret bytes.Bytes,
+    salt bytes.Bytes,
+    passes u32,
+    memory u32,
+    lanes u32,
+    size u64
+) Result<own bytes.Bytes, Error> {
+    if lanes == 0 || lanes > 16777215 return .Err(.Invalid)
+    const input = joined(secret, salt) else error {
+        return .Err(error)
+    }
+    const shape = u64.From(memory)
+    const width = u64.From(lanes)
+    const rounds = u64.From(passes)
+    run(5, input, lengthOf(secret), rounds, shape * 16777216 + width, size)
+}

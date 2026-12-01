@@ -1,0 +1,11 @@
+package crypto
+
+import std.bytes
+
+// Returns bytes from the random source of the operating system.
+fn Random(size u64) Result<own bytes.Bytes, Error> {
+    const drawn = bytes.Random(size) else {
+        return .Err(.Failed)
+    }
+    .Ok(drawn)
+}

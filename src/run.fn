@@ -1,0 +1,121 @@
+package crypto
+
+import std.bytes
+
+extern c fn bufferNative(size u64) *u8 as crypto_buffer
+extern c fn releaseNative(buffer *u8, size u64) void as crypto_release
+extern c fn runNative(
+    operation u32,
+    input *const u8,
+    size u64,
+    first u64,
+    second u64,
+    third u64,
+    out *u8,
+    outSize u64
+) i32 as crypto_run
+
+// Tells why an operation failed.
+enum Error {
+    // An input has the wrong size or shape.
+    Invalid
+    // Authentication failed: the data or the tag was changed, or the key
+    // is not the one it was sealed with.
+    Refused
+    // The library could not do the operation.
+    Failed
+}
+
+// Says in words what went wrong.
+fn Describe(error Error) String {
+    match error {
+        Invalid: "invalid input"
+        Refused: "message authentication failed"
+        Failed: "the operation failed"
+    }
+}
+
+fn errorOf(code i32) Error {
+    if code == 1 return .Invalid
+    if code == 2 return .Refused
+    .Failed
+}
+
+fn lengthOf(data bytes.Bytes) u64 {
+    const measured = data.Len() else {
+        return 0
+    }
+    measured
+}
+
+// Lays byte strings one after another.
+fn joined(first bytes.Bytes, second bytes.Bytes) Result<own bytes.Bytes, Error> {
+    const builderMade = bytes.NewBuilder(lengthOf(first) + lengthOf(second) + 1) else {
+        return .Err(.Failed)
+    }
+    var builder = builderMade
+    builder.Write(first) else {
+        return .Err(.Failed)
+    }
+    builder.Write(second) else {
+        return .Err(.Failed)
+    }
+    const out = builder.Finish() else {
+        return .Err(.Failed)
+    }
+    .Ok(out)
+}
+
+// Runs a native operation on inputs laid one after another in `input`,
+// into `outSize` bytes. Both buffers are wiped before they are freed.
+fn run(
+    operation u32,
+    input bytes.Bytes,
+    first u64,
+    second u64,
+    third u64,
+    outSize u64
+) Result<own bytes.Bytes, Error> {
+    const size = input.Len() else {
+        return .Err(.Invalid)
+    }
+    // SAFETY: both buffers hold the sizes given until they are released.
+    unsafe {
+        const source = bufferNative(size)
+        const target = bufferNative(outSize)
+        const filled = input.CopyToRaw(source, size)
+        var code i32 = 3
+        match filled {
+            Ok: {
+                code = runNative(
+                    operation,
+                    source,
+                    size,
+                    first,
+                    second,
+                    third,
+                    target,
+                    outSize
+                )
+            }
+            Err(error): {}
+        }
+        if code != 0 {
+            releaseNative(source, size)
+            releaseNative(target, outSize)
+            return .Err(errorOf(code))
+        }
+        const copied = bytes.CopyFromRaw(target, outSize)
+        releaseNative(source, size)
+        releaseNative(target, outSize)
+        match copied {
+            Ok(out): {
+                return .Ok(out)
+            }
+            Err(error): {
+                return .Err(.Failed)
+            }
+        }
+    }
+    .Err(.Failed)
+}

@@ -1,0 +1,218 @@
+package crypto
+
+import std.bytes
+
+fn byteOf(data bytes.Bytes, index u64) u64 {
+    const value = data.At(index) else {
+        return 256
+    }
+    value
+}
+
+// One element of a DER encoding: its tag and where its content lies.
+struct element {
+    tag u64
+    start u64
+    end u64
+    found bool
+}
+
+fn missing() element {
+    element { tag = 0 start = 0 end = 0 found = false }
+}
+
+// Reads the element that starts at `at` and ends by `limit`, taking only
+// the shortest length encoding as DER requires.
+fn elementAt(data bytes.Bytes, at u64, limit u64) element {
+    if at + 2 > limit return missing()
+    const tag = byteOf(data, at)
+    const first = byteOf(data, at + 1)
+    var start = at + 2
+    var size = first
+    if first >= 128 {
+        const count = first - 128
+        if count == 0 || count > 2 || start + count > limit return missing()
+        size = 0
+        var index u64 = 0
+        while index < count {
+            size = size * 256 + byteOf(data, start + index)
+            index += 1
+        }
+        start += count
+        if size < 128 || (count == 2 && size < 256) return missing()
+    }
+    if start + size > limit return missing()
+    element { tag = tag start = start end = start + size found = true }
+}
+
+fn writeLength(&out bytes.Builder, size u64) Result<void, Error> {
+    if size >= 256 {
+        out.WriteByte(130) else {
+            return .Err(.Failed)
+        }
+        out.WriteByte(size / 256) else {
+            return .Err(.Failed)
+        }
+    }
+    if size >= 128 && size < 256 {
+        out.WriteByte(129) else {
+            return .Err(.Failed)
+        }
+    }
+    out.WriteByte(size % 256) else {
+        return .Err(.Failed)
+    }
+    .Ok
+}
+
+// Writes one element: a tag, the length of the content, the content.
+fn wrapped(tag u64, content bytes.Bytes) Result<own bytes.Bytes, Error> {
+    const outMade = bytes.NewBuilder(lengthOf(content) + 4) else {
+        return .Err(.Failed)
+    }
+    var out = outMade
+    out.WriteByte(tag) else {
+        return .Err(.Failed)
+    }
+    const length = writeLength(&out, lengthOf(content))
+    match length {
+        Ok: {}
+        Err(error): {
+            return .Err(error)
+        }
+    }
+    out.Write(content) else {
+        return .Err(.Failed)
+    }
+    const made = out.Finish() else {
+        return .Err(.Failed)
+    }
+    .Ok(made)
+}
+
+// Writes a non-negative big-endian number as a DER INTEGER: without
+// leading zeros, with one zero in front when the top bit is set.
+fn integer(value bytes.Bytes) Result<own bytes.Bytes, Error> {
+    const size = lengthOf(value)
+    var from u64 = 0
+    while from + 1 < size && byteOf(value, from) == 0 {
+        from += 1
+    }
+    const outMade = bytes.NewBuilder(size + 1) else {
+        return .Err(.Failed)
+    }
+    var out = outMade
+    if byteOf(value, from) >= 128 {
+        out.WriteByte(0) else {
+            return .Err(.Failed)
+        }
+    }
+    const digits = value.Slice(from, size) else {
+        return .Err(.Failed)
+    }
+    out.Write(digits) else {
+        return .Err(.Failed)
+    }
+    const content = out.Finish() else {
+        return .Err(.Failed)
+    }
+    wrapped(2, content)
+}
+
+// Reads the content of a DER INTEGER as a non-negative number of `size`
+// big-endian bytes; nothing when it is negative, not minimal or too big.
+fn unsignedOf(
+    data bytes.Bytes,
+    found element,
+    size u64
+) Result<own bytes.Bytes, Error> {
+    if !found.found || found.tag != 2 || found.end == found.start {
+        return .Err(.Invalid)
+    }
+    const top = byteOf(data, found.start)
+    if top >= 128 return .Err(.Invalid)
+    const longer = found.end - found.start > 1
+    if longer && top == 0 && byteOf(data, found.start + 1) < 128 {
+        return .Err(.Invalid)
+    }
+    var from = found.start
+    while from + 1 < found.end && byteOf(data, from) == 0 {
+        from += 1
+    }
+    if found.end - from > size return .Err(.Invalid)
+    padded(data, from, found.end, size)
+}
+
+// Copies bytes from start to end behind enough zeros to fill `size`.
+fn padded(
+    data bytes.Bytes,
+    start u64,
+    end u64,
+    size u64
+) Result<own bytes.Bytes, Error> {
+    const outMade = bytes.NewBuilder(size) else {
+        return .Err(.Failed)
+    }
+    var out = outMade
+    var index = end - start
+    while index < size {
+        out.WriteByte(0) else {
+            return .Err(.Failed)
+        }
+        index += 1
+    }
+    const part = data.Slice(start, end) else {
+        return .Err(.Failed)
+    }
+    out.Write(part) else {
+        return .Err(.Failed)
+    }
+    const made = out.Finish() else {
+        return .Err(.Failed)
+    }
+    .Ok(made)
+}
+
+// Writes an ECDSA signature given as r then s, 32 bytes each, in the
+// ASN.1 form of RFC 3279: a SEQUENCE of two INTEGERs.
+fn SignatureDER(signature bytes.Bytes) Result<own bytes.Bytes, Error> {
+    if lengthOf(signature) != 64 return .Err(.Invalid)
+    const r = signature.Slice(0, 32) else {
+        return .Err(.Failed)
+    }
+    const s = signature.Slice(32, 64) else {
+        return .Err(.Failed)
+    }
+    const first = integer(r) else error {
+        return .Err(error)
+    }
+    const second = integer(s) else error {
+        return .Err(error)
+    }
+    const both = joined(first, second) else error {
+        return .Err(error)
+    }
+    wrapped(48, both)
+}
+
+// Reads an ECDSA signature in the form `SignatureDER` writes back into r
+// then s, 32 bytes each.
+fn SignatureParts(encoded bytes.Bytes) Result<own bytes.Bytes, Error> {
+    const size = lengthOf(encoded)
+    const outer = elementAt(encoded, 0, size)
+    if !outer.found || outer.tag != 48 || outer.end != size {
+        return .Err(.Invalid)
+    }
+    const first = elementAt(encoded, outer.start, outer.end)
+    const second = elementAt(encoded, first.end, outer.end)
+    if !first.found || !second.found || second.end != outer.end {
+        return .Err(.Invalid)
+    }
+    const r = unsignedOf(encoded, first, 32) else error {
+        return .Err(error)
+    }
+    const s = unsignedOf(encoded, second, 32) else error {
+        return .Err(error)
+    }
+    joined(r, s)
+}

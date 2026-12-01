@@ -1,0 +1,94 @@
+package crypto
+
+import std.bytes
+
+// Holds a key of the NIST P-256 curve: the private scalar, 32 big-endian
+// bytes, and its public point, 65 bytes in uncompressed form.
+struct P256Key {
+    Scalar own bytes.Bytes
+    Point own bytes.Bytes
+
+    // Signs a digest with ECDSA and returns r then s, 32 bytes each. A
+    // digest longer than 32 bytes counts by its leftmost 32.
+    fn Sign(self, digest bytes.Bytes) Result<own bytes.Bytes, Error> {
+        const input = joined(self.Scalar, digest) else error {
+            return .Err(error)
+        }
+        run(10, input, 0, 0, 0, 64)
+    }
+
+    // Agrees on a secret with the holder of another public point (ECDH)
+    // and returns the x coordinate of the shared point.
+    fn Agree(self, point bytes.Bytes) Result<own bytes.Bytes, Error> {
+        const input = joined(self.Scalar, point) else error {
+            return .Err(error)
+        }
+        run(12, input, 0, 0, 0, 32)
+    }
+
+    // Returns the x and then the y coordinate of the public point, 64
+    // bytes without the leading form byte.
+    fn Coordinates(self) Result<own bytes.Bytes, Error> {
+        const cut = self.Point.Slice(1, 65) else {
+            return .Err(.Failed)
+        }
+        .Ok(cut)
+    }
+}
+
+// Makes a new P-256 key from the random source of the system.
+fn NewP256Key() Result<own P256Key, Error> {
+    const made = run(8, bytes.FromText(""), 0, 0, 0, 97) else error {
+        return .Err(error)
+    }
+    const scalar = made.Slice(0, 32) else {
+        return .Err(.Failed)
+    }
+    const point = made.Slice(32, 97) else {
+        return .Err(.Failed)
+    }
+    .Ok(own P256Key { Scalar = scalar Point = point })
+}
+
+// Rebuilds a P-256 key from its private scalar, refusing zero and values
+// not below the order of the curve.
+fn P256KeyOf(scalar bytes.Bytes) Result<own P256Key, Error> {
+    if lengthOf(scalar) != 32 return .Err(.Invalid)
+    const point = run(9, scalar, 0, 0, 0, 65) else error {
+        return .Err(error)
+    }
+    const kept = scalar.Copy() else {
+        return .Err(.Failed)
+    }
+    .Ok(own P256Key { Scalar = kept Point = point })
+}
+
+// Reports whether bytes are an uncompressed point of P-256: the byte 4,
+// then x and y, on the curve.
+fn ValidP256Point(point bytes.Bytes) bool {
+    const checked = run(13, point, 0, 0, 0, 0)
+    match checked {
+        Ok(answer): true
+        Err(error): false
+    }
+}
+
+// Checks an ECDSA signature, r then s of 32 bytes each, over a digest.
+fn VerifyP256(
+    point bytes.Bytes,
+    digest bytes.Bytes,
+    signature bytes.Bytes
+) bool {
+    if lengthOf(signature) != 64 || lengthOf(point) != 65 return false
+    const head = joined(point, signature) else {
+        return false
+    }
+    const input = joined(head, digest) else {
+        return false
+    }
+    const checked = run(11, input, 0, 0, 0, 0)
+    match checked {
+        Ok(answer): true
+        Err(error): false
+    }
+}

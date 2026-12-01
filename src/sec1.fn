@@ -1,0 +1,174 @@
+package crypto
+
+import std.bytes
+import std.format
+import texts
+
+// The object identifier of P-256, prime256v1, as DER content.
+fn curveIdentifier() own bytes.Bytes {
+    const read = texts.FromHex("2a8648ce3d030107") else {
+        return bytes.FromText("")
+    }
+    read
+}
+
+// Returns one byte.
+fn single(value u64) own bytes.Bytes {
+    const opened = bytes.NewBuilder(1) else {
+        return bytes.FromText("")
+    }
+    var out = opened
+    // A builder of one byte takes one.
+    discard out.WriteByte(value)
+    const made = out.Finish() else {
+        return bytes.FromText("")
+    }
+    made
+}
+
+fn sameBytes(data bytes.Bytes, found element, expected bytes.Bytes) bool {
+    const part = data.Slice(found.start, found.end) else {
+        return false
+    }
+    bytes.ConstantTimeEqual(part, expected)
+}
+
+// Writes a P-256 key as an EC private key of RFC 5915 (SEC 1), the form
+// Go's x509.MarshalECPrivateKey writes: version 1, the scalar, the curve
+// and the public point.
+fn MarshalP256Key(key P256Key) Result<own bytes.Bytes, Error> {
+    const version = wrapped(2, single(1)) else error {
+        return .Err(error)
+    }
+    const scalar = wrapped(4, key.Scalar) else error {
+        return .Err(error)
+    }
+    const curve = wrapped(6, curveIdentifier()) else error {
+        return .Err(error)
+    }
+    const named = wrapped(160, curve) else error {
+        return .Err(error)
+    }
+    const bits = joined(single(0), key.Point) else error {
+        return .Err(error)
+    }
+    const point = wrapped(3, bits) else error {
+        return .Err(error)
+    }
+    const shown = wrapped(161, point) else error {
+        return .Err(error)
+    }
+    const head = joined(version, scalar) else error {
+        return .Err(error)
+    }
+    const tail = joined(named, shown) else error {
+        return .Err(error)
+    }
+    const whole = joined(head, tail) else error {
+        return .Err(error)
+    }
+    wrapped(48, whole)
+}
+
+// The parts of an EC private key of RFC 5915, once its structure was
+// read.
+struct sec1Parts {
+    version u64
+    scalar element
+    curve element
+    found bool
+}
+
+// Reads a small non-negative DER INTEGER, or nothing when it is not one.
+fn smallInteger(data bytes.Bytes, found element) Option<u64> {
+    const size = found.end - found.start
+    if size == 0 || size > 4 || byteOf(data, found.start) >= 128 return .None
+    if size > 1 && byteOf(data, found.start) == 0 && byteOf(data, found.start + 1) < 128 {
+        return .None
+    }
+    var value u64 = 0
+    var index = found.start
+    while index < found.end {
+        value = value * 256 + byteOf(data, index)
+        index += 1
+    }
+    .Some(value)
+}
+
+// Reads the structure of an EC private key the way Go's encoding/asn1
+// does before anything in it is judged: every element whole, in order,
+// and nothing else inside the sequence.
+fn sec1Structure(encoded bytes.Bytes) sec1Parts {
+    const none = sec1Parts {
+        version = 0
+        scalar = missing()
+        curve = missing()
+        found = false
+    }
+    const outer = elementAt(encoded, 0, lengthOf(encoded))
+    if !outer.found || outer.tag != 48 return none
+    const version = elementAt(encoded, outer.start, outer.end)
+    if !version.found || version.tag != 2 return none
+    const number = smallInteger(encoded, version)
+    const value = match number {
+        None: {
+            return none
+        }
+        Some(found): found
+    }
+    const scalar = elementAt(encoded, version.end, outer.end)
+    if !scalar.found || scalar.tag != 4 return none
+    var at = scalar.end
+    var curve = missing()
+    if at < outer.end {
+        const named = elementAt(encoded, at, outer.end)
+        if !named.found return none
+        if named.tag == 160 {
+            curve = elementAt(encoded, named.start, named.end)
+            if !curve.found || curve.tag != 6 || curve.end != named.end {
+                return none
+            }
+            at = named.end
+        }
+    }
+    if at < outer.end {
+        const shown = elementAt(encoded, at, outer.end)
+        if !shown.found || shown.tag != 161 return none
+        const bits = elementAt(encoded, shown.start, shown.end)
+        if !bits.found || bits.tag != 3 || bits.end != shown.end return none
+        at = shown.end
+    }
+    if at != outer.end return none
+    sec1Parts { version = value scalar = scalar curve = curve found = true }
+}
+
+// Reads a P-256 key written as an EC private key of RFC 5915, as Go's
+// x509.ParseECPrivateKey does: the public point written in it is not
+// trusted but computed again, and bytes after the key are ignored. The
+// error reads as Go's, without the detail of an ASN.1 error.
+fn ParseP256Key(encoded bytes.Bytes) Result<own P256Key, String> {
+    const parts = sec1Structure(encoded)
+    if !parts.found return .Err("x509: failed to parse EC private key")
+    if parts.version != 1 {
+        return .Err(
+            "x509: unknown EC private key version " + format.U64(parts.version)
+        )
+    }
+    const named = parts.curve.found &&
+        sameBytes(encoded, parts.curve, curveIdentifier())
+    if !named return .Err("x509: unknown elliptic curve")
+    var from = parts.scalar.start
+    while parts.scalar.end - from > 32 {
+        if byteOf(encoded, from) != 0 {
+            return .Err("x509: invalid private key length")
+        }
+        from += 1
+    }
+    const value = padded(encoded, from, parts.scalar.end, 32) else {
+        return .Err("x509: failed to parse EC private key")
+    }
+    const key = P256KeyOf(value) else {
+        return .Err("x509: invalid elliptic curve private key value")
+    }
+    .Ok(key)
+}

@@ -1,0 +1,88 @@
+package crypto
+
+import std.bytes
+
+// Holds the sizes of ChaCha20-Poly1305: the key, the nonces and the tag.
+fn KeySize() u64 {
+    32
+}
+
+// Returns the size of the nonce of `Seal` and `Open`.
+fn NonceSize() u64 {
+    12
+}
+
+// Returns the size of the nonce of `SealX` and `OpenX`.
+fn NonceSizeX() u64 {
+    24
+}
+
+// Returns how many bytes sealing adds: the authentication tag.
+fn Overhead() u64 {
+    16
+}
+
+fn sealing(
+    operation u32,
+    key bytes.Bytes,
+    nonce bytes.Bytes,
+    data bytes.Bytes,
+    extra bytes.Bytes,
+    outSize u64
+) Result<own bytes.Bytes, Error> {
+    const head = joined(key, nonce) else error {
+        return .Err(error)
+    }
+    const body = joined(data, extra) else error {
+        return .Err(error)
+    }
+    const input = joined(head, body) else error {
+        return .Err(error)
+    }
+    run(operation, input, lengthOf(key), lengthOf(nonce), lengthOf(data), outSize)
+}
+
+// Encrypts and authenticates with ChaCha20-Poly1305 (RFC 8439): returns
+// the ciphertext followed by the tag. `extra` is authenticated but not
+// encrypted. A nonce must never be used twice with the same key.
+fn Seal(
+    key bytes.Bytes,
+    nonce bytes.Bytes,
+    plain bytes.Bytes,
+    extra bytes.Bytes
+) Result<own bytes.Bytes, Error> {
+    sealing(1, key, nonce, plain, extra, lengthOf(plain) + Overhead())
+}
+
+// Checks and decrypts what `Seal` made; `.Refused` when it was changed.
+fn Open(
+    key bytes.Bytes,
+    nonce bytes.Bytes,
+    sealed bytes.Bytes,
+    extra bytes.Bytes
+) Result<own bytes.Bytes, Error> {
+    if lengthOf(sealed) < Overhead() return .Err(.Invalid)
+    sealing(2, key, nonce, sealed, extra, lengthOf(sealed) - Overhead())
+}
+
+// Seals like `Seal` with XChaCha20-Poly1305, whose 24-byte nonce can be
+// drawn at random.
+fn SealX(
+    key bytes.Bytes,
+    nonce bytes.Bytes,
+    plain bytes.Bytes,
+    extra bytes.Bytes
+) Result<own bytes.Bytes, Error> {
+    sealing(3, key, nonce, plain, extra, lengthOf(plain) + Overhead())
+}
+
+// Opens what `SealX` made.
+fn OpenX(
+    key bytes.Bytes,
+    nonce bytes.Bytes,
+    sealed bytes.Bytes,
+    extra bytes.Bytes
+) Result<own bytes.Bytes, Error> {
+    if lengthOf(sealed) < Overhead() return .Err(.Invalid)
+    sealing(4, key, nonce, sealed, extra, lengthOf(sealed) - Overhead())
+}
