@@ -1,0 +1,13 @@
+package crypto
+
+import std.bytes
+
+// Returns HMAC-SHA1 of `data` under `key` (RFC 2104), 20 bytes. SHA-1 is
+// broken for signatures but HMAC-SHA1 is still sound, and protocols such
+// as STUN and SRTP require it.
+fn HmacSha1(key bytes.Bytes, data bytes.Bytes) Result<own bytes.Bytes, Error> {
+    const input = joined(key, data) else error {
+        return .Err(error)
+    }
+    run(22, input, lengthOf(key), 0, 0, 20)
+}

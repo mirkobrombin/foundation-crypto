@@ -14,6 +14,7 @@
 #include <openssl/crypto.h>
 #include <openssl/ec.h>
 #include <openssl/evp.h>
+#include <openssl/hmac.h>
 #include <openssl/kdf.h>
 #include <openssl/obj_mac.h>
 #include <openssl/param_build.h>
@@ -50,7 +51,8 @@ enum {
     CRYPTO_ED25519_VERIFY = 18,
     CRYPTO_X25519_GENERATE = 19,
     CRYPTO_X25519_PUBLIC = 20,
-    CRYPTO_X25519_AGREE = 21
+    CRYPTO_X25519_AGREE = 21,
+    CRYPTO_HMAC_SHA1 = 22
 };
 
 #define CRYPTO_KEY 32
@@ -595,10 +597,12 @@ int32_t crypto_run(uint32_t operation, const uint8_t *input, uint64_t size, uint
         return crypto_check_point(input);
     case CRYPTO_SEAL_GCM:
     case CRYPTO_OPEN_GCM:
-        if (first != CRYPTO_KEY || second != CRYPTO_NONCE || first + second + third > size) {
+        if ((first != CRYPTO_KEY && first != 16) || second != CRYPTO_NONCE ||
+            first + second + third > size) {
             return CRYPTO_INVALID;
         }
-        return crypto_aead(EVP_aes_256_gcm(), operation == CRYPTO_SEAL_GCM, input,
+        return crypto_aead(first == 16 ? EVP_aes_128_gcm() : EVP_aes_256_gcm(),
+                           operation == CRYPTO_SEAL_GCM, input,
                            input + first, input + first + second, third,
                            input + first + second + third, size - first - second - third,
                            out, outSize);
@@ -622,6 +626,15 @@ int32_t crypto_run(uint32_t operation, const uint8_t *input, uint64_t size, uint
     case CRYPTO_X25519_AGREE:
         if (size != 2 * CRYPTO_SCALAR || outSize != CRYPTO_SCALAR) return CRYPTO_INVALID;
         return crypto_x25519_agree(input, input + CRYPTO_SCALAR, out);
+    case CRYPTO_HMAC_SHA1: {
+        unsigned int written = 0;
+        if (first > size || first > INT32_MAX || outSize != 20) return CRYPTO_INVALID;
+        if (HMAC(EVP_sha1(), input, (int)first, input + first, size - first, out,
+                 &written) == NULL || written != 20) {
+            return CRYPTO_FAILED;
+        }
+        return CRYPTO_OK;
+    }
     default:
         return CRYPTO_INVALID;
     }

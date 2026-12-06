@@ -11,7 +11,9 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/hex"
@@ -118,6 +120,20 @@ func main() {
 		b, _ := aes.NewCipher(key)
 		g, _ := cipher.NewGCM(b)
 		p("gcm %s %s %s %s %s", h(key), h(nonce), h(c.plain), h(c.extra), h(g.Seal(nil, nonce, c.plain, c.extra)))
+	}
+	for _, c := range []struct{ plain, extra []byte }{
+		{seq(0, 0), nil}, {seq(1, 1), nil}, {seq(64, 2), seq(10, 3)}, {seq(1000, 4), nil},
+	} {
+		key, nonce := seq(16, 61), seq(12, 62)
+		b, _ := aes.NewCipher(key)
+		g, _ := cipher.NewGCM(b)
+		p("gcm128 %s %s %s %s %s", h(key), h(nonce), h(c.plain), h(c.extra), h(g.Seal(nil, nonce, c.plain, c.extra)))
+	}
+	for i, n := range []int{0, 1, 63, 64, 65, 1000} {
+		key, msg := seq(4+i*15, byte(70+i)), seq(n, byte(80+i))
+		m := hmac.New(sha1.New, key)
+		m.Write(msg)
+		p("hmacsha1 %s %s %s", h(key), h(msg), h(m.Sum(nil)))
 	}
 	for i := 0; i < 4; i++ {
 		seed, msg := seq(32, byte(i*5+1)), seq(10*i, 2)

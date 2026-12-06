@@ -94,9 +94,10 @@ fn OpenX(
     sealing(4, key, nonce, sealed, extra, lengthOf(sealed) - Overhead())
 }
 
-// Encrypts and authenticates with AES-256-GCM and a 12-byte nonce: returns
-// the ciphertext followed by the 16-byte tag. A nonce must never be used
-// twice with the same key.
+// Encrypts and authenticates with AES-GCM and a 12-byte nonce: AES-128
+// with a 16-byte key, AES-256 with a 32-byte one. Returns the ciphertext
+// followed by the 16-byte tag. A nonce must never be used twice with the
+// same key.
 fn SealGCM(
     key bytes.Bytes,
     nonce bytes.Bytes,

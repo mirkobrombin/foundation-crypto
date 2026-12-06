@@ -312,6 +312,37 @@ test "AES-256-GCM seals and opens as Go does, and refuses changes" {
     expect(shown(bent) == "message authentication failed")
 }
 
+test "AES-128-GCM seals and opens as Go does" {
+    const cases = vectors("gcm128")
+    expect(cases.Len() == 4)
+    var index = 0
+    while index < cases.Len() {
+        const f = texts.Fields(cases.At(index))
+        index += 1
+        const key = hexOf(f.At(1))
+        const nonce = hexOf(f.At(2))
+        const plain = f.At(3)
+        const extra = hexOf(f.At(4))
+        expect(shown(SealGCM(key, nonce, hexOf(plain), extra)) == f.At(5))
+        const back = shown(OpenGCM(key, nonce, hexOf(f.At(5)), extra))
+        expect(back == plain || (plain == "-" && back == ""))
+    }
+    const nonce = hexOf("000000000000000000000000")
+    const short = SealGCM(hexOf("00"), nonce, hexOf(""), hexOf(""))
+    expect(shown(short) == "invalid input")
+}
+
+test "HMAC-SHA1 matches Go's crypto/hmac" {
+    const cases = vectors("hmacsha1")
+    expect(cases.Len() == 6)
+    var index = 0
+    while index < cases.Len() {
+        const f = texts.Fields(cases.At(index))
+        index += 1
+        expect(shown(HmacSha1(hexOf(f.At(1)), hexOf(f.At(2)))) == f.At(3))
+    }
+}
+
 test "Ed25519 keys and signatures match Go's crypto/ed25519" {
     const cases = vectors("ed25519")
     expect(cases.Len() == 4)
