@@ -410,3 +410,19 @@ test "X25519 keys agree on the secret Go's crypto/ecdh finds" {
     }
     expect(shown(one.Agree(other.Public)) == shown(other.Agree(one.Public)))
 }
+
+test "SHA-1 matches FIPS 180 and the WebSocket handshake" {
+    const abc = Sha1(bytes.FromText("abc")) else {
+        panic("SHA-1 failed")
+    }
+    expect(texts.Hex(abc) == "a9993e364706816aba3e25717850c26c9cd0d89d")
+    const key = "dGhlIHNhbXBsZSBub25jZQ=="
+    const guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+    const accept = Sha1(bytes.FromText(key + guid)) else {
+        panic("SHA-1 failed")
+    }
+    const encoded = bytes.EncodeBase64(accept) else {
+        panic("base64 failed")
+    }
+    expect(encoded == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+}

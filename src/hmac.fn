@@ -11,3 +11,9 @@ fn HmacSha1(key bytes.Bytes, data bytes.Bytes) Result<own bytes.Bytes, Error> {
     }
     run(22, input, lengthOf(key), 0, 0, 20)
 }
+
+// Returns the SHA-1 digest of `data`, 20 bytes. Only for protocols that
+// name it, such as the WebSocket handshake; never for signatures.
+fn Sha1(data bytes.Bytes) Result<own bytes.Bytes, Error> {
+    run(23, data, 0, 0, 0, 20)
+}

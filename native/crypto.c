@@ -16,6 +16,7 @@
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
 #include <openssl/kdf.h>
+#include <openssl/sha.h>
 #include <openssl/obj_mac.h>
 #include <openssl/param_build.h>
 #include <openssl/params.h>
@@ -52,7 +53,8 @@ enum {
     CRYPTO_X25519_GENERATE = 19,
     CRYPTO_X25519_PUBLIC = 20,
     CRYPTO_X25519_AGREE = 21,
-    CRYPTO_HMAC_SHA1 = 22
+    CRYPTO_HMAC_SHA1 = 22,
+    CRYPTO_SHA1 = 23
 };
 
 #define CRYPTO_KEY 32
@@ -633,6 +635,11 @@ int32_t crypto_run(uint32_t operation, const uint8_t *input, uint64_t size, uint
                  &written) == NULL || written != 20) {
             return CRYPTO_FAILED;
         }
+        return CRYPTO_OK;
+    }
+    case CRYPTO_SHA1: {
+        if (outSize != 20) return CRYPTO_INVALID;
+        if (SHA1(input, size, out) == NULL) return CRYPTO_FAILED;
         return CRYPTO_OK;
     }
     default:
