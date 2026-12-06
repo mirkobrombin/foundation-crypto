@@ -8,7 +8,7 @@ small C file. Keys and plaintext pass through buffers that are wiped before they
 | Key derivation | `Hkdf` (HKDF-SHA-256), `Argon2id` |
 | Authenticated encryption | `Seal`, `Open` (ChaCha20-Poly1305), `SealX`, `OpenX` (XChaCha20-Poly1305), `SealGCM`, `OpenGCM` (AES-128-GCM or AES-256-GCM by key size) |
 | Message authentication | `HmacSha1`, `Sha1` (HMAC-SHA1, as STUN and SRTP require) |
-| Block cipher | `EncryptCBC`, `DecryptCBC` (AES, no padding) |
+| Block cipher | `EncryptCBC`, `DecryptCBC` (AES, no padding), `CryptCTR` (AES counter mode) |
 | P-256 | `NewP256Key`, `P256KeyOf`, `P256Key.Sign`, `P256Key.Agree`, `VerifyP256`, `ValidP256Point` |
 | Curve25519 | `NewEd25519Key`, `Ed25519KeyOf`, `Ed25519Key.Sign`, `VerifyEd25519`, `NewX25519Key`, `X25519KeyOf`, `X25519Key.Agree` |
 | Encodings | `MarshalP256Key`, `ParseP256Key` (RFC 5915 EC private keys), `SignatureDER`, `SignatureParts` |
@@ -40,7 +40,7 @@ fn signed(digest bytes.Bytes) Result<own bytes.Bytes, crypto.Error> {
 ```
 
 The outputs match Go's `golang.org/x/crypto` and standard library byte for byte where they are
-deterministic: HKDF, Argon2id, both AEADs, AES-CBC, ECDH and the key encoding. `ParseP256Key`
+deterministic: HKDF, Argon2id, both AEADs, AES-CBC, AES-CTR, ECDH and the key encoding. `ParseP256Key`
 fails with the messages of Go's `x509.ParseECPrivateKey`, without the detail of the ASN.1 error.
 
 ## Tests

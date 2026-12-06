@@ -1,10 +1,12 @@
 // gen writes reference vectors for the tests with Go's implementations.
 // usage: go run ./gen > testdata/vectors.txt
-//        go run ./gen check < report.txt
+//
+//	go run ./gen check < report.txt
 package main
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
@@ -95,6 +97,18 @@ func main() {
 			enc := make([]byte, size)
 			cipher.NewCBCEncrypter(b, iv).CryptBlocks(enc, data)
 			p("cbc %s %s %s %s", h(key), h(iv), h(data), h(enc))
+		}
+	}
+	for _, n := range []int{16, 32} {
+		for _, size := range []int{0, 5, 16, 100} {
+			key, iv, data := seq(n, 24), seq(16, 25), seq(size, 26)
+			if size == 100 {
+				iv = append(bytes.Repeat([]byte{0xff}, 15), 0xfe)
+			}
+			b, _ := aes.NewCipher(key)
+			enc := make([]byte, size)
+			cipher.NewCTR(b, iv).XORKeyStream(enc, data)
+			p("ctr %s %s %s %s", h(key), h(iv), h(data), h(enc))
 		}
 	}
 	for i := 0; i < 4; i++ {

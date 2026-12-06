@@ -172,6 +172,26 @@ test "AES-CBC encrypts and decrypts as Go's crypto/cipher does" {
     expect(shown(broken) == "invalid input")
 }
 
+test "AES-CTR runs the keystream Go's crypto/cipher runs" {
+    const cases = vectors("ctr")
+    expect(cases.Len() == 8)
+    var index = 0
+    while index < cases.Len() {
+        const f = texts.Fields(cases.At(index))
+        index += 1
+        const key = hexOf(f.At(1))
+        const iv = hexOf(f.At(2))
+        const plain = f.At(3)
+        const sealed = f.At(4)
+        const made = shown(CryptCTR(key, iv, hexOf(plain)))
+        const back = shown(CryptCTR(key, iv, hexOf(sealed)))
+        expect(made == sealed || (sealed == "-" && made == ""))
+        expect(back == plain || (plain == "-" && back == ""))
+    }
+    const broken = CryptCTR(hexOf("00"), hexOf("00"), hexOf("00"))
+    expect(shown(broken) == "invalid input")
+}
+
 test "P-256 keys agree on the secret Go's crypto/ecdh finds" {
     const cases = vectors("ecdh")
     expect(cases.Len() == 4)

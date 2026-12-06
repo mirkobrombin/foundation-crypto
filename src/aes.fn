@@ -2,7 +2,7 @@ package crypto
 
 import std.bytes
 
-fn cbc(
+fn withIV(
     operation u32,
     key bytes.Bytes,
     iv bytes.Bytes,
@@ -25,7 +25,7 @@ fn EncryptCBC(
     iv bytes.Bytes,
     plain bytes.Bytes
 ) Result<own bytes.Bytes, Error> {
-    cbc(6, key, iv, plain)
+    withIV(6, key, iv, plain)
 }
 
 // Decrypts what `EncryptCBC` made.
@@ -34,5 +34,16 @@ fn DecryptCBC(
     iv bytes.Bytes,
     data bytes.Bytes
 ) Result<own bytes.Bytes, Error> {
-    cbc(7, key, iv, data)
+    withIV(7, key, iv, data)
+}
+
+// Encrypts or decrypts any number of bytes with AES in counter mode: the
+// keystream is the encryption of `iv`, then of `iv` plus one as a 128-bit
+// big-endian number, and so on. The key has 16, 24 or 32 bytes; the IV 16.
+fn CryptCTR(
+    key bytes.Bytes,
+    iv bytes.Bytes,
+    data bytes.Bytes
+) Result<own bytes.Bytes, Error> {
+    withIV(24, key, iv, data)
 }

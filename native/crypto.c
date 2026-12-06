@@ -54,7 +54,8 @@ enum {
     CRYPTO_X25519_PUBLIC = 20,
     CRYPTO_X25519_AGREE = 21,
     CRYPTO_HMAC_SHA1 = 22,
-    CRYPTO_SHA1 = 23
+    CRYPTO_SHA1 = 23,
+    CRYPTO_AES_CTR = 24
 };
 
 #define CRYPTO_KEY 32
@@ -250,6 +251,36 @@ static int crypto_aes_cbc(int encrypting, const uint8_t *key, uint64_t keySize,
         EVP_CIPHER_CTX_set_padding(context, 0) == 1 &&
         EVP_CipherUpdate(context, out, &written, data, (int)size) == 1 &&
         EVP_CipherFinal_ex(context, out + written, &written) == 1) {
+        result = CRYPTO_OK;
+    }
+    EVP_CIPHER_CTX_free(context);
+    return result;
+}
+
+/* AES in counter mode, the whole 16-byte block counting up from `iv`. */
+static int crypto_aes_ctr(const uint8_t *key, uint64_t keySize, const uint8_t *iv,
+                          const uint8_t *data, uint64_t size, uint8_t *out,
+                          uint64_t outSize) {
+    const EVP_CIPHER *cipher;
+    EVP_CIPHER_CTX *context;
+    int written = 0;
+    int result = CRYPTO_FAILED;
+    if (keySize == 16) {
+        cipher = EVP_aes_128_ctr();
+    } else if (keySize == 24) {
+        cipher = EVP_aes_192_ctr();
+    } else if (keySize == 32) {
+        cipher = EVP_aes_256_ctr();
+    } else {
+        return CRYPTO_INVALID;
+    }
+    if (outSize != size || size > INT32_MAX) return CRYPTO_INVALID;
+    if (size == 0) return CRYPTO_OK;
+    context = EVP_CIPHER_CTX_new();
+    if (context == NULL) return CRYPTO_FAILED;
+    if (EVP_EncryptInit_ex(context, cipher, NULL, key, iv) == 1 &&
+        EVP_EncryptUpdate(context, out, &written, data, (int)size) == 1 &&
+        EVP_EncryptFinal_ex(context, out + written, &written) == 1) {
         result = CRYPTO_OK;
     }
     EVP_CIPHER_CTX_free(context);
@@ -575,6 +606,10 @@ int32_t crypto_run(uint32_t operation, const uint8_t *input, uint64_t size, uint
         if (first + 16 > size) return CRYPTO_INVALID;
         return crypto_aes_cbc(operation == CRYPTO_AES_CBC_ENCRYPT, input, first, input + first,
                               input + first + 16, size - first - 16, out, outSize);
+    case CRYPTO_AES_CTR:
+        if (first + 16 > size) return CRYPTO_INVALID;
+        return crypto_aes_ctr(input, first, input + first, input + first + 16,
+                              size - first - 16, out, outSize);
     case CRYPTO_P256_GENERATE:
         if (outSize != CRYPTO_SCALAR + CRYPTO_POINT) return CRYPTO_INVALID;
         return crypto_generate(out);
