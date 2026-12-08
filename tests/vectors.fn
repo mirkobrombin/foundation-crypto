@@ -446,3 +446,25 @@ test "SHA-1 matches FIPS 180 and the WebSocket handshake" {
     }
     expect(encoded == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
 }
+
+test "MD5 matches the RFC 1321 test suite" {
+    var inputs = texts.NewList()
+    inputs.Append("")
+    inputs.Append("abc")
+    inputs.Append("message digest")
+    inputs.Append("1234567890123456789012345678901234567890" +
+        "1234567890123456789012345678901234567890")
+    var digests = texts.NewList()
+    digests.Append("d41d8cd98f00b204e9800998ecf8427e")
+    digests.Append("900150983cd24fb0d6963f7d28e17f72")
+    digests.Append("f96b697d7cb7938d525a2f31aaf161d0")
+    digests.Append("57edf4a22be3c955ac49da2e2107b67a")
+    var index = 0
+    while index < inputs.Len() {
+        const digest = Md5(bytes.FromText(inputs.At(index))) else {
+            panic("MD5 failed")
+        }
+        expect(texts.Hex(digest) == digests.At(index))
+        index += 1
+    }
+}

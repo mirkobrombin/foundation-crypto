@@ -55,7 +55,8 @@ enum {
     CRYPTO_X25519_AGREE = 21,
     CRYPTO_HMAC_SHA1 = 22,
     CRYPTO_SHA1 = 23,
-    CRYPTO_AES_CTR = 24
+    CRYPTO_AES_CTR = 24,
+    CRYPTO_MD5 = 25
 };
 
 #define CRYPTO_KEY 32
@@ -675,6 +676,14 @@ int32_t crypto_run(uint32_t operation, const uint8_t *input, uint64_t size, uint
     case CRYPTO_SHA1: {
         if (outSize != 20) return CRYPTO_INVALID;
         if (SHA1(input, size, out) == NULL) return CRYPTO_FAILED;
+        return CRYPTO_OK;
+    }
+    case CRYPTO_MD5: {
+        unsigned int written = 0;
+        if (outSize != 16) return CRYPTO_INVALID;
+        if (EVP_Digest(input, size, out, &written, EVP_md5(), NULL) != 1 || written != 16) {
+            return CRYPTO_FAILED;
+        }
         return CRYPTO_OK;
     }
     default:
